@@ -244,6 +244,23 @@ export function SessionDetailSheet({
     }
   }, [session?.id, session?.status, open]);
 
+  useEffect(() => {
+    setDeleteScope("this");
+    setScopePreviews({});
+    if (!showDeleteConfirm || !session) return;
+    let cancelled = false;
+    for (const scope of ["series", "centre"] as const) {
+      previewSessionDelete(session.id, scope).then(({ data }) => {
+        if (!cancelled && data) {
+          setScopePreviews((prev) => ({ ...prev, [scope]: data }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [showDeleteConfirm, session?.id]);
+
   if (!session) return null;
 
   const statusAction = STATUS_ACTIONS[session.status];
@@ -300,23 +317,6 @@ export function SessionDetailSheet({
     setCancelReason("");
     onUpdate();
   }
-
-  useEffect(() => {
-    setDeleteScope("this");
-    setScopePreviews({});
-    if (!showDeleteConfirm || !session) return;
-    let cancelled = false;
-    for (const scope of ["series", "centre"] as const) {
-      previewSessionDelete(session.id, scope).then(({ data }) => {
-        if (!cancelled && data) {
-          setScopePreviews((prev) => ({ ...prev, [scope]: data }));
-        }
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [showDeleteConfirm, session?.id]);
 
   async function handleDelete() {
     setSaving(true);
