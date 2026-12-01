@@ -8,38 +8,50 @@ import { createSupabaseAdmin } from "@/lib/supabase/admin";
 import { SUMMER_CLINICS, formatSummerDate, summerClinicsEnabled } from "@/lib/bookings/summer-clinics";
 import { summerSquare } from "@/lib/bookings/summer-square";
 
-const participantSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  dates: z.array(z.string()).max(3).refine((dates) =>
-    (dates.length === 1 || dates.length === 3) &&
-    new Set(dates).size === dates.length &&
-    dates.every((date) => SUMMER_CLINICS.some((clinic) => clinic.date === date)),
-  ),
-});
-const inputSchema = z.object({
-  key: z.uuid(),
-  name: z.string().trim().min(1).max(100),
-  phone: z.string().trim().regex(/^(?:\+?61[ -]?|0)4(?:[ -]?\d){8}$/),
-  email: z.email().max(254),
-  children: z.array(participantSchema).min(1).max(6),
-});
+const inputSchema = (schoolOffer: boolean) => {
+  const participantSchema = z.object({
+    name: z.string().trim().min(1).max(100),
+    dates: z.array(z.string()).max(schoolOffer ? SUMMER_CLINICS.length : 3).refine((dates) =>
+      (dates.length === 1 || (schoolOffer ? dates.length > 1 : dates.length === 3)) &&
+      new Set(dates).size === dates.length &&
+      dates.every((date) => SUMMER_CLINICS.some((clinic) => clinic.date === date)),
+    ),
+  });
+  return z.object({
+    key: z.uuid(),
+    name: z.string().trim().min(1).max(100),
+    phone: z.string().trim().regex(/^(?:\+?61[ -]?|0)4(?:[ -]?\d){8}$/),
+    email: z.email().max(254),
+    children: z.array(participantSchema).min(1).max(6),
+  });
+};
 
 type Link = { payment_link: { id: string; order_id: string; url: string } };
 
 type CheckoutResult = { url?: string; error?: string };
 
 export async function startSummerCheckout(_previous: CheckoutResult, form: FormData): Promise<CheckoutResult> {
+  return startCheckout(form, false);
+}
+
+export async function startAlFaisalCheckout(_previous: CheckoutResult, form: FormData): Promise<CheckoutResult> {
+  return startCheckout(form, true);
+}
+
+async function startCheckout(form: FormData, schoolOffer: boolean): Promise<CheckoutResult> {
+  const voucher = form.get("payment") === "voucher";
+  if (schoolOffer && voucher) return { error: "Contact us for help with voucher payment." };
   if (!summerClinicsEnabled()) return { error: "Bookings are currently closed." };
   let children: unknown;
   const participants = form.get("children");
   if (typeof participants === "string" && participants.length <= 5000) {
     try { children = JSON.parse(participants); } catch { /* Invalid form payload. */ }
   }
-  const input = inputSchema.safeParse({
-    key: form.get("payment") === "voucher" ? form.get("voucherKey") : form.get("key"), name: form.get("parentName"), email: form.get("email"),
+  const input = inputSchema(schoolOffer).safeParse({
+    key: voucher ? form.get("voucherKey") : form.get("key"), name: form.get("parentName"), email: form.get("email"),
     phone: form.get("phone"), children,
   });
-  if (!input.success) return { error: "Enter your details and choose one or three dates for each child." };
+  if (!input.success) return { error: schoolOffer ? "Enter your details and choose dates for each child." : "Enter your details and choose one or three dates for each child." };
 
   const { key, name, phone, email } = input.data;
   const digits = phone.replace(/\D/g, "");
@@ -53,12 +65,13 @@ export async function startSummerCheckout(_previous: CheckoutResult, form: FormD
     clientFingerprint = createHmac("sha256", process.env.CRON_SECRET)
       .update(`summer-clinics:${address}`).digest("hex");
   }
-  const voucher = form.get("payment") === "voucher";
   const admin = createSupabaseAdmin();
-  const { data: order, error } = await admin.rpc(voucher ? "request_summer_voucher_order" : "reserve_summer_family_order", {
+  const reservation = {
     order_key: key, participants: input.data.children, guardian_name: name, email, guardian_phone: mobile,
     ...(clientFingerprint && { client_fingerprint: clientFingerprint }),
-  });
+  };
+  const { data: order, error } = await admin.rpc(schoolOffer ? "reserve_al_faisal_summer_order"
+    : voucher ? "request_summer_voucher_order" : "reserve_summer_family_order", reservation);
   if (error || !order) {
     return { error: error?.code === "P0001" ? error.message : "Could not reserve those dates. Refresh the page and try again." };
   }
