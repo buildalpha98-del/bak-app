@@ -6,7 +6,6 @@ import { HeroLite } from "@/components/marketing/hero-lite";
 import { Section } from "@/components/marketing/section";
 import { StickerButton } from "@/components/marketing/sticker-button";
 import { summerClinicsEnabled } from "@/lib/bookings/summer-clinics";
-import collegeLogo from "@/public/al-faisal-college.png";
 import { SummerSelector } from "../summer/selector";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +27,7 @@ export default function AlFaisalCollegePage() {
         title="Summer sports clinics for Al-Faisal College families"
         intro="Choose from six themed sports days in Casula and Auburn. Clinics are for kids aged 4–15 and run from 10 am to 1 pm."
       >
-        <Image src={collegeLogo} alt="Al-Faisal College crest" className="mt-5 size-24 object-contain" />
+        <Image src="/al-faisal-college.png" width={96} height={96} alt="Al-Faisal College crest" className="mt-5 size-24 object-contain" />
         <p className="mt-4 text-xl font-extrabold text-[#111]">$30 per child, per day</p>
         <p className="mt-1 font-medium text-[#111]">Save $20 on the regular $50 single-day ticket.</p>
         {process.env.VERCEL_ENV !== "production" && <p className="mt-2">Sandbox checkout. Use test details only.</p>}
