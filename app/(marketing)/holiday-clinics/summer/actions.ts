@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { createSupabaseAdmin } from "@/lib/supabase/admin";
 import { SUMMER_CLINICS, formatSummerDate, summerClinicsEnabled } from "@/lib/bookings/summer-clinics";
-import { summerSquare } from "@/lib/bookings/summer-square";
+import { SummerSquareError, summerSquare } from "@/lib/bookings/summer-square";
 
 const inputSchema = (schoolOffer: boolean) => {
   const participantSchema = z.object({
@@ -82,11 +82,14 @@ async function startCheckout(form: FormData, schoolOffer: boolean): Promise<Chec
   }
   if (order.checkout_url) return { url: order.checkout_url as string };
 
+  let stage = "prepare";
+  let storageCode: string | undefined;
   try {
     const site = new URL(process.env.BAK_SUMMER_CHECKOUT_ORIGIN!);
     const confirmation = new URL("/holiday-clinics/summer/confirmation", site);
     confirmation.searchParams.set("booking", key);
     const description = order.clinic_dates.map(formatSummerDate).join(", ");
+    stage = "create_square_link";
     const { payment_link: link } = await summerSquare<Link>("/online-checkout/payment-links", {
       idempotency_key: key,
       quick_pay: {
@@ -97,12 +100,23 @@ async function startCheckout(form: FormData, schoolOffer: boolean): Promise<Chec
       checkout_options: { redirect_url: confirmation.href },
       pre_populated_data: { buyer_email: email, buyer_phone_number: mobile },
     });
+    stage = "save_square_link";
     const { data: saved, error: saveError } = await admin.from("summer_clinic_orders").update({
       square_order_id: link.order_id, square_link_id: link.id, checkout_url: link.url,
     }).eq("id", key).eq("status", "held").is("voucher_state", null).select("id").maybeSingle();
-    if (saveError || !saved) throw new Error("Could not save the active checkout.");
+    if (saveError || !saved) {
+      storageCode = saveError && /^[A-Z0-9]{5,8}$/.test(saveError.code) ? saveError.code : "no_matching_hold";
+      throw new Error("Could not save the active checkout.");
+    }
     return { url: link.url };
-  } catch {
+  } catch (error) {
+    process.stderr.write(JSON.stringify({
+      event: "summer_clinic_checkout_failed",
+      stage,
+      schoolOffer,
+      storageCode,
+      ...(error instanceof SummerSquareError && { squareStatus: error.status, squareCodes: error.codes }),
+    }) + "\n");
     return { error: "Square checkout could not open. Retry with the same details to recover your reservation." };
   }
 }
