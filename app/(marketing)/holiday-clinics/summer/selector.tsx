@@ -3,18 +3,18 @@
 import { useActionState, useEffect, useState } from "react";
 import { SUMMER_CLINICS, formatSummerDate } from "@/lib/bookings/summer-clinics";
 import { SITE, phoneHref } from "@/lib/marketing/content";
-import { startSummerCheckout } from "./actions";
+import { startAlFaisalCheckout, startSummerCheckout } from "./actions";
 
 type Child = { id: number; name: string; dates: string[] };
 const fieldStyle = "mt-1 block w-full rounded-lg border p-3";
 
-export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string; voucherKey: string }) {
+export function SummerSelector({ bookingKey, voucherKey, schoolOffer = false }: { bookingKey: string; voucherKey?: string; schoolOffer?: boolean }) {
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const [nextId, setNextId] = useState(1);
   const [children, setChildren] = useState<Child[]>([{ id: 0, name: "", dates: [] }]);
   const [contact, setContact] = useState({ parentName: "", email: "", phone: "" });
-  const [result, submit, pending] = useActionState(startSummerCheckout, {});
+  const [result, submit, pending] = useActionState(schoolOffer ? startAlFaisalCheckout : startSummerCheckout, {});
   useEffect(() => {
     if (result.url) window.location.assign(result.url);
   }, [result.url]);
@@ -23,12 +23,13 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
     setChildren((current) => current.map((child) => child.id === id ? { ...child, ...changes } : child));
   }
 
-  const canBook = children.every(({ name, dates }) => name.trim() && [1, 3].includes(dates.length));
-  const total = children.reduce((sum, { dates }) => sum + (dates.length === 3 ? 120 : dates.length === 1 ? 50 : 0), 0);
+  const childTotal = (days: number) => schoolOffer ? 30 * days : days === 3 ? 120 : days === 1 ? 50 : 0;
+  const canBook = children.every(({ name, dates }) => name.trim() && childTotal(dates.length) > 0);
+  const total = children.reduce((sum, { dates }) => sum + childTotal(dates.length), 0);
 
   return (
     <form action={submit} className="mx-auto max-w-3xl space-y-6">
-      <input type="hidden" name="voucherKey" value={voucherKey} />
+      {voucherKey && <input type="hidden" name="voucherKey" value={voucherKey} />}
       <input type="hidden" name="key" value={bookingKey} />
       <input type="hidden" name="children" value={JSON.stringify(children.map(({ name, dates }) => ({ name, dates })))} />
       <fieldset disabled={!ready || pending || !!result.url} className="space-y-6">
@@ -43,7 +44,7 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
             {SUMMER_CLINICS.map((clinic) => (
               <label key={clinic.date} className="flex cursor-pointer gap-3 rounded-lg border p-3">
                 <input type="checkbox" className="size-5 self-center" checked={child.dates.includes(clinic.date)}
-                  disabled={child.dates.length === 3 && !child.dates.includes(clinic.date)}
+                  disabled={!schoolOffer && child.dates.length === 3 && !child.dates.includes(clinic.date)}
                   onChange={(event) => updateChild(child.id, { dates: event.target.checked
                     ? [...child.dates, clinic.date] : child.dates.filter((date) => date !== clinic.date) })}
                 />
@@ -57,7 +58,8 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
             <label className="block">Child {index + 1} name
               <input value={child.name} onChange={(event) => updateChild(child.id, { name: event.target.value })} required maxLength={100} className={fieldStyle} />
             </label>
-            <p aria-live="polite">{child.dates.length === 3 ? "Three days · $120" : child.dates.length === 1
+            <p aria-live="polite">{schoolOffer && child.dates.length > 0 ? `$${childTotal(child.dates.length)} for ${child.dates.length} ${child.dates.length === 1 ? "day" : "days"}`
+              : child.dates.length === 3 ? "Three days · $120" : child.dates.length === 1
               ? "One day · $50" : child.dates.length === 2 ? "Select one more day for the $120 pass." : "Select clinic dates."}</p>
             {children.length > 1 && <button type="button" className="min-h-11 underline"
               onClick={() => setChildren(children.filter(({ id }) => id !== child.id))}>Remove child {index + 1}</button>}
@@ -86,7 +88,7 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
           <h2 className="font-bold">Booking summary</h2>
           {children.map((child) => (
             <div key={child.id} className="mt-2">
-              <strong>{child.name} · ${child.dates.length === 3 ? 120 : 50}</strong>
+              <strong>{child.name} · ${childTotal(child.dates.length)}</strong>
               <ul>{SUMMER_CLINICS.filter((clinic) => child.dates.includes(clinic.date)).map((clinic) => (
                 <li key={clinic.date}>{formatSummerDate(clinic.date)} · {clinic.park}, {clinic.suburb}</li>
               ))}</ul>
@@ -100,7 +102,7 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
           className="min-h-11 w-full rounded-xl bg-black px-5 py-3 font-bold text-white disabled:opacity-50 sm:w-auto">
           {pending || result.url ? "Saving booking…" : "Continue to Square"}
         </button>
-        <details className="rounded-xl border px-4">
+        {schoolOffer ? <p className="text-sm">Online checkout is by card. For NSW Active and Creative Kids voucher enquiries, <a className="underline" href={phoneHref()}>Call {SITE.phone}</a>.</p> : <details className="rounded-xl border px-4">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
             <span aria-hidden="true">+</span> Use a NSW Active and Creative Kids voucher
           </summary>
@@ -112,7 +114,7 @@ export function SummerSelector({ bookingKey, voucherKey }: { bookingKey: string;
           </div>
           <button type="submit" name="payment" value="voucher" disabled={!ready || pending || !!result.url || !canBook}
             className="mb-4 min-h-11 w-full rounded-xl border px-5 py-3 font-bold disabled:opacity-50 sm:w-auto">Request voucher payment</button>
-        </details>
+        </details>}
       </div>
       {result.error && <p role="alert">{result.error}</p>}
       {result.url && <p><a className="underline" href={result.url}>Continue to booking</a></p>}
